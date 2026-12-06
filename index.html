@@ -459,6 +459,8 @@
         <div class="done-panel">
           <div class="done-ok">✓</div>
           <h2 id="doneTitle">預約完成</h2>
+          <div class="done-line hidden" id="doneLine"></div>
+          <div class="done-event hidden" id="doneEvent"></div>
           <div class="done-label">您的預約代號</div>
           <div class="code" id="doneCode"></div>
           <div class="done-codehint">＝ 預約日期（月日）＋手機末 5 碼</div>
@@ -467,9 +469,7 @@
           <div id="doneDeposit"></div>
           <div class="msg info petday hidden" id="donePetDay"></div>
           <div class="done-mail hidden" id="doneMail"></div>
-          <div class="done-line hidden" id="doneLine"></div>
           <div class="done-nav" id="doneNav"><b class="t">🚨 非常重要：導航請注意</b>請務必<b>先導航至「通霄市區」</b>，再從市區導航至<b>「南窩綠丘」</b>。<br>可避免蜿蜒的小條山路，以免迷路或行車危險。</div>
-          <div class="done-event hidden" id="doneEvent"></div>
           <div class="done-shot">📸 請<b>截圖留存</b>此畫面作為憑證<br><span>入園時請出示；查詢或取消需要手機號碼與代號</span></div>
           <button class="btn" id="againBtn">我已截圖，關閉</button>
         </div>
@@ -517,7 +517,7 @@
     <div id="adminPanel" class="hidden">
       <div id="ackBox" class="hidden"></div>
       <div id="smsBox" class="hidden"></div>
-      <div class="fold-bar"><span class="hint" style="margin:0 auto 0 0;align-self:center">版本 1022-BW</span><button class="btn ghost small" id="layEdit">🎨 整理版面</button><button class="btn ghost small" id="foldAll">全部展開</button><button class="btn ghost small" id="foldNone">全部收合</button></div>
+      <div class="fold-bar"><span class="hint" style="margin:0 auto 0 0;align-self:center">版本 1022-BY</span><button class="btn ghost small" id="layEdit">🎨 整理版面</button><button class="btn ghost small" id="foldAll">全部展開</button><button class="btn ghost small" id="foldNone">全部收合</button></div>
       <div id="grpBar" class="fold-bar" style="justify-content:flex-start"></div>
 
       <div id="layBar">
@@ -587,7 +587,7 @@
 
       <div class="card">
         <h2>預約清單</h2>
-        <input type="search" id="fSearch" placeholder="🔍 搜尋：電話（可只打後幾碼）、姓名、代號、LINE 名稱" autocomplete="off" style="width:100%;margin-bottom:8px">
+        <input type="search" id="fSearch" placeholder="🔍 搜尋：電話（全碼或後幾碼）、訂單代號、姓名、LINE 名稱" autocomplete="off" style="width:100%;margin-bottom:8px">
         <div class="grid2" style="margin-bottom:8px">
           <input type="date" id="fDate" aria-label="入園日期">
           <select id="fSort" aria-label="排序方式">
@@ -4511,16 +4511,17 @@ function saveAnnounce(){
 
 // 目前清單套用的篩選（日期、隱藏住宿客、隱藏已取消、過去的預約）；匯出 CSV 也用同一份
 // 預設不顯示今天以前的預約，勾「顯示過去的預約」才會出現；自己選了某個日期就照那天顯示（過去的也可以）
-// 搜尋：只有數字（至少 3 碼）→ 比對電話（含部分號碼）；否則比對姓名、預約代號、LINE 名稱、信箱。搜尋時不受日期／過去預約限制
+// 搜尋：只有數字（至少 3 碼）→ 比對電話或訂單代號；否則比對姓名、預約代號、LINE 名稱、信箱。預設不含過去的預約
 function searchMatch(b, q){
-  const digits = q.replace(/[^\d]/g, ""), phone = String(b.phone || "").replace(/[^\d]/g, "");
-  if(/^[\d\s\-+()]+$/.test(q)) return digits.length >= 3 && phone.includes(digits);
+  let digits = q.replace(/[^\d]/g, ""); const phone = String(b.phone || "").replace(/[^\d]/g, "").replace(/^8860?/, "0"), code = String(b.code || "").replace(/[^\d]/g, "");
+  if(/^886\d{8,9}$/.test(digits)) digits = "0" + digits.slice(3);      // +886 開頭的電話 → 0 開頭
+  if(/^[\d\s\-+()]+$/.test(q)) return digits.length >= 3 && (phone.includes(digits) || code.includes(digits));      // 純數字：電話（含全碼、後幾碼）或訂單代號（全碼，如 122512345）
   const t = q.toLowerCase();
   return [b.name, b.code, b.lineName, b.email, b.phone].some(x => String(x || "").toLowerCase().includes(t));
 }
 function adminFiltered(){
   const f = $("fDate").value, hl = $("fHideLodge").checked, hc = $("fHideCancel").checked, sp = $("fShowPast").checked, t = todayStr(), q = $("fSearch").value.trim();
-  if(q) return Store.all().filter(b => searchMatch(b, q) && !(hl && b.lodging) && !(hc && b.status !== "confirmed"));
+  if(q) return Store.all().filter(b => searchMatch(b, q) && (!f && !sp ? b.date >= t : true) && !(hl && b.lodging) && !(hc && b.status !== "confirmed"));      // 搜尋預設也不含過去的預約；勾「顯示過去的預約」或選了日期才會找到
   return Store.all().filter(b => (!f || b.date === f) && (f || sp || b.date >= t) && !(hl && b.lodging) && !(hc && b.status !== "confirmed"));
 }
 function renderAdminList(){
@@ -4535,7 +4536,7 @@ function renderAdminList(){
     : byDate);
   const ok = list.filter(b => b.status === "confirmed");
   const q = $("fSearch").value.trim();
-  const hiddenPast = (q || f || $("fShowPast").checked) ? 0 : Store.all().filter(b => b.date < todayStr()).length;
+  const hiddenPast = (f || $("fShowPast").checked) ? 0 : Store.all().filter(b => b.date < todayStr() && (!q || searchMatch(b, q))).length;
   $("fStat").textContent = (q ? `🔍「${q}」找到 ` : "") + `${list.length} 筆（有效 ${ok.length} 筆，共 ${ok.reduce((s,b)=>s+b.adults+b.children,0)} 位）`
     + (hiddenPast ? `；已隱藏過去的預約 ${hiddenPast} 筆（勾「顯示過去的預約」可看）` : "")
     + (q && $("fHideCancel").checked ? (() => { const n = Store.all().filter(b => searchMatch(b, q) && b.status !== "confirmed").length; return n ? `；另有 ${n} 筆已取消符合（取消勾選「隱藏已取消」可看）` : ""; })() : "")
